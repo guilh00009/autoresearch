@@ -34,7 +34,7 @@ uv sync
 uv run prepare.py
 
 # 4. Manually run a single training experiment (~5 min)
-uv run train.py
+$env:TORCH_DYNAMO_DISABLE="1"; $env:PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"; uv run train.py
 ```
 
 If the above commands all work ok, your setup is working and you can go into autonomous research mode.
