@@ -112,3 +112,27 @@ The idea is that you are a completely autonomous researcher trying things out. I
 **NEVER STOP**: Once the experiment loop has begun (after the initial setup), do NOT pause to ask the human if you should continue. Do NOT ask "should I keep going?" or "is this a good stopping point?". The human might be asleep, or gone from a computer and expects you to continue working *indefinitely* until you are manually stopped. You are autonomous. If you run out of ideas, think harder — read papers referenced in the code, re-read the in-scope files for new angles, try combining previous near-misses, try more radical architectural changes. The loop runs until the human interrupts you, period.
 
 As an example use case, a user might leave you running while they sleep. If each experiment takes you ~5 minutes then you can run approx 12/hour, for a total of about 100 over the duration of the average human sleep. The user then wakes up to experimental results, all completed by you while they slept!
+
+## Research Strategy
+
+Use `results.tsv` as your memory. Before each experiment, re-read the TSV to understand what has been tried, what worked, and what failed. Use this to guide your next experiment.
+
+### Experiment prioritization
+
+Follow this general order for maximum impact:
+
+1. **Baseline first**: Always run the unmodified code first to establish the baseline val_bpb.
+2. **High-leverage hyperparameters**: Start with learning rate tuning (MATRIX_LR, EMBEDDING_LR), batch size (TOTAL_BATCH_SIZE), and warmup/warmdown schedule (WARMUP_RATIO, WARMDOWN_RATIO). These are fast to try and often yield the biggest wins.
+3. **Model scaling**: Try different DEPTH and ASPECT_RATIO combinations. More depth vs more width is a fundamental tradeoff.
+4. **Architecture changes**: Activation functions, normalization, attention patterns (WINDOW_PATTERN), GQA ratios (n_kv_head).
+5. **Optimizer tuning**: Muon NS steps, momentum schedules, weight decay schedules.
+6. **Radical experiments**: Novel architectures, removing components, combining techniques.
+
+### Key principles
+
+- **One change at a time**: Change a single variable per experiment so you know what caused the improvement (or regression). The exception is when combining known-good changes.
+- **Small before big**: When exploring a hyperparameter, try a small perturbation first (e.g., 2x change), then larger ones if the direction looks promising.
+- **Combine winners**: After finding several independent improvements, try combining them. If A and B each help individually, A+B together often helps more.
+- **Read the crash**: When a run crashes, read `tail -n 50 run.log` carefully. OOM crashes suggest reducing model size or batch size. NaN crashes suggest lowering learning rates or adding stability features.
+- **Track near-misses**: If an experiment is only slightly worse (e.g., +0.001 val_bpb), note it in the description. A near-miss combined with another change might become a win.
+- **Revisit after progress**: After several successful improvements, revisit previously discarded ideas — they may work better on the improved baseline.
