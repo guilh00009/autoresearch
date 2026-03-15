@@ -86,7 +86,20 @@ class CausalSelfAttention(nn.Module):
         q, k = apply_rotary_emb(q, cos, sin), apply_rotary_emb(k, cos, sin)
         q, k = norm(q), norm(k)
 
-        y = torch.nn.functional.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=True).transpose(1, 2)
+        # Apply sliding window attention when window_size < full sequence length
+        window = window_size[0] if isinstance(window_size, tuple) else window_size
+        if window > 0 and window < T:
+            # Build a causal sliding window mask
+            row_idx = torch.arange(T, device=x.device).unsqueeze(1)
+            col_idx = torch.arange(T, device=x.device).unsqueeze(0)
+            mask = (row_idx >= col_idx) & (row_idx - col_idx < window)
+            y = torch.nn.functional.scaled_dot_product_attention(
+                q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=mask
+            ).transpose(1, 2)
+        else:
+            y = torch.nn.functional.scaled_dot_product_attention(
+                q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=True
+            ).transpose(1, 2)
         y = y.contiguous().view(B, T, -1)
         y = self.c_proj(y)
         return y
@@ -463,7 +476,18 @@ vocab_size = tokenizer.get_vocab_size()
 print(f"Vocab size: {vocab_size:,}")
 
 def build_model_config(depth):
-    return GPTConfig(vocab_size=vocab_size)
+    n_embd = depth * ASPECT_RATIO
+    n_head = max(1, n_embd // HEAD_DIM)
+    n_kv_head = n_head  # full MHA by default; reduce for GQA
+    return GPTConfig(
+        sequence_len=MAX_SEQ_LEN,
+        vocab_size=vocab_size,
+        n_layer=depth,
+        n_head=n_head,
+        n_kv_head=n_kv_head,
+        n_embd=n_embd,
+        window_pattern=WINDOW_PATTERN,
+    )
 
 config = build_model_config(DEPTH)
 print(f"Model config: {asdict(config)}")
