@@ -115,21 +115,41 @@ As an example use case, a user might leave you running while they sleep. If each
 
 ## Research strategy
 
-### Model scaling
-Model size is controlled by three constants in `train.py`:
-- `DEPTH` — number of transformer layers; also controls width via `ASPECT_RATIO`
-- `ASPECT_RATIO` — `n_embd = DEPTH × ASPECT_RATIO` (default 64)
-- `HEAD_DIM` — attention head size; `n_head = n_embd / HEAD_DIM` (default 128)
+### Model configuration: how DEPTH drives architecture
 
-Changing `DEPTH` is the primary knob for scaling the model up or down.
+`build_model_config(depth)` derives all model dimensions from a single integer:
+- `n_layer = depth`
+- `n_embd = depth × ASPECT_RATIO` (currently `ASPECT_RATIO=64`)
+- `n_head = n_embd // HEAD_DIM` (currently `HEAD_DIM=128`)
+- `n_kv_head = n_head` (can be set lower for GQA)
+
+**Use only even DEPTH values** to avoid a divisibility crash: 4, 6, 8, 10, 12, 16, 20, 24. Odd depths (7, 11, 13, …) will fail immediately with an assertion error.
+
+Approximate matrix parameter counts (excluding embeddings):
+
+| DEPTH | n_embd | n_head | ~matrix params |
+|-------|--------|--------|----------------|
+| 4 | 256 | 2 | ~3M |
+| 6 | 384 | 3 | ~11M |
+| 8 | 512 | 4 | ~25M (baseline) |
+| 10 | 640 | 5 | ~49M |
+| 12 | 768 | 6 | ~85M |
+| 16 | 1024 | 8 | ~201M |
+
+The optimizer auto-scales LRs by `1/sqrt(n_embd/768)`, so base LRs don't need retuning when changing DEPTH.
 
 ### High-priority experiments (roughly in this order)
-1. **Model scale** — try `DEPTH` = 6, 10, 12, 16. Larger models may converge better in 5 min if the optimizer keeps up. Watch VRAM.
-2. **Matrix learning rate** — `MATRIX_LR` is the most impactful single tunable. Sweep 0.02–0.08 around the default of 0.04.
-3. **Batch size** — try `TOTAL_BATCH_SIZE` from `2**18` to `2**20`. Smaller = more optimizer steps, larger = more stable gradients.
+1. **Model scale** — try `DEPTH` = 10 or 12 first. More depth/width usually improves val_bpb. DEPTH=16 may OOM; reduce `DEVICE_BATCH_SIZE` to 4 if needed.
+2. **Matrix learning rate** — `MATRIX_LR` is the single most impactful tunable. Sweep 0.02–0.08 around the default of 0.04.
+3. **GQA** — set `n_kv_head = max(1, n_head // 2)` in `build_model_config` to cut KV params and free VRAM for a larger DEPTH.
 4. **Warmdown schedule** — try `WARMDOWN_RATIO` 0.3–0.7 and `FINAL_LR_FRAC` 0.0–0.1.
-5. **GQA (grouped-query attention)** — in `build_model_config`, try `n_kv_head = max(1, n_head // 2)` to cut KV cache and free VRAM for a bigger model.
-6. **Sequence length** — the default trains at `MAX_SEQ_LEN = 2048`. A shorter `sequence_len` (e.g. 512) gives more optimizer steps per minute; longer gives the model more context per step. Both are worth trying.
+5. **Adam betas / weight decay** — `ADAM_BETAS=(0.9, 0.95)` and `WEIGHT_DECAY=0.1` are more standard; current values are aggressive.
+6. **MLP ratio** — the MLP is 4× by default. Trying a SwiGLU-style 8/3 split or 6× can help at larger depths.
+
+### What not to touch
+- `sequence_len` in `build_model_config`: must stay `MAX_SEQ_LEN`; changing it reintroduces a train/eval mismatch
+- `WINDOW_PATTERN`: the sliding window is declared but not yet applied in the SDPA call, so varying it has no effect
+- `DEVICE_BATCH_SIZE`: only reduce (to 4 or 2) for OOM recovery; always use powers of 2
 
 ### Common pitfalls
 - **OOM**: reduce `DEVICE_BATCH_SIZE` to 4 or 2 before giving up on a larger model

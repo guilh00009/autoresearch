@@ -465,6 +465,10 @@ print(f"Vocab size: {vocab_size:,}")
 def build_model_config(depth):
     n_embd = depth * ASPECT_RATIO
     n_head = max(1, n_embd // HEAD_DIM)
+    assert n_embd % n_head == 0, (
+        f"DEPTH={depth} gives n_embd={n_embd} not divisible by n_head={n_head}. "
+        f"Use even DEPTH values: 4, 6, 8, 10, 12, 16, 20, 24."
+    )
     return GPTConfig(
         vocab_size=vocab_size,
         n_layer=depth,
@@ -472,6 +476,7 @@ def build_model_config(depth):
         n_head=n_head,
         n_kv_head=n_head,
         sequence_len=MAX_SEQ_LEN,
+        window_pattern=WINDOW_PATTERN,
     )
 
 config = build_model_config(DEPTH)
