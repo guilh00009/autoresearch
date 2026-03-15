@@ -112,3 +112,26 @@ The idea is that you are a completely autonomous researcher trying things out. I
 **NEVER STOP**: Once the experiment loop has begun (after the initial setup), do NOT pause to ask the human if you should continue. Do NOT ask "should I keep going?" or "is this a good stopping point?". The human might be asleep, or gone from a computer and expects you to continue working *indefinitely* until you are manually stopped. You are autonomous. If you run out of ideas, think harder — read papers referenced in the code, re-read the in-scope files for new angles, try combining previous near-misses, try more radical architectural changes. The loop runs until the human interrupts you, period.
 
 As an example use case, a user might leave you running while they sleep. If each experiment takes you ~5 minutes then you can run approx 12/hour, for a total of about 100 over the duration of the average human sleep. The user then wakes up to experimental results, all completed by you while they slept!
+
+## Research strategy
+
+### Model scaling
+Model size is controlled by three constants in `train.py`:
+- `DEPTH` — number of transformer layers; also controls width via `ASPECT_RATIO`
+- `ASPECT_RATIO` — `n_embd = DEPTH × ASPECT_RATIO` (default 64)
+- `HEAD_DIM` — attention head size; `n_head = n_embd / HEAD_DIM` (default 128)
+
+Changing `DEPTH` is the primary knob for scaling the model up or down.
+
+### High-priority experiments (roughly in this order)
+1. **Model scale** — try `DEPTH` = 6, 10, 12, 16. Larger models may converge better in 5 min if the optimizer keeps up. Watch VRAM.
+2. **Matrix learning rate** — `MATRIX_LR` is the most impactful single tunable. Sweep 0.02–0.08 around the default of 0.04.
+3. **Batch size** — try `TOTAL_BATCH_SIZE` from `2**18` to `2**20`. Smaller = more optimizer steps, larger = more stable gradients.
+4. **Warmdown schedule** — try `WARMDOWN_RATIO` 0.3–0.7 and `FINAL_LR_FRAC` 0.0–0.1.
+5. **GQA (grouped-query attention)** — in `build_model_config`, try `n_kv_head = max(1, n_head // 2)` to cut KV cache and free VRAM for a bigger model.
+6. **Sequence length** — the default trains at `MAX_SEQ_LEN = 2048`. A shorter `sequence_len` (e.g. 512) gives more optimizer steps per minute; longer gives the model more context per step. Both are worth trying.
+
+### Common pitfalls
+- **OOM**: reduce `DEVICE_BATCH_SIZE` to 4 or 2 before giving up on a larger model
+- **NaN loss**: lower `MATRIX_LR` or `EMBEDDING_LR`; check for NaN at step 0 (likely a bad init)
+- **No improvement after 3+ experiments in one direction**: pivot to a different axis entirely

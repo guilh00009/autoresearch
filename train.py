@@ -463,7 +463,16 @@ vocab_size = tokenizer.get_vocab_size()
 print(f"Vocab size: {vocab_size:,}")
 
 def build_model_config(depth):
-    return GPTConfig(vocab_size=vocab_size)
+    n_embd = depth * ASPECT_RATIO
+    n_head = max(1, n_embd // HEAD_DIM)
+    return GPTConfig(
+        vocab_size=vocab_size,
+        n_layer=depth,
+        n_embd=n_embd,
+        n_head=n_head,
+        n_kv_head=n_head,
+        sequence_len=MAX_SEQ_LEN,
+    )
 
 config = build_model_config(DEPTH)
 print(f"Model config: {asdict(config)}")
